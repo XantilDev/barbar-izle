@@ -1,0 +1,12 @@
+name: Betik inceleme (tek seferlik)
+on:
+  push:
+    branches: [main]
+    paths: ["arac/betik_incele.py", ".github/workflows/betik_incele.yml"]
+jobs:
+  incele:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 3
+    steps:
+      - uses: actions/checkout@v4
+      - run: python3 arac/betik_incele.py
