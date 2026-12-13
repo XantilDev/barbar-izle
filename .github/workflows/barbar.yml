@@ -12,7 +12,7 @@ permissions:
   contents: write            # yalnızca ayda bir "canlı tutma" commit'i için
 
 concurrency:
-  group: barbar
+  group: barbar-2   # eski "barbar" grubunda GitHub tarafında takılan bir çalışma vardı
   cancel-in-progress: false
 
 jobs:
