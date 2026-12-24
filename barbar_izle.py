@@ -623,6 +623,11 @@ YARDIM = (
     "<code>/alanpasif</code> — alanındaki 10 gündür hareketsiz oyuncular, köyleriyle\n"
     "<code>/istatistik</code> — oyuncular ortalama kaç gün hareketsizlikten sonra barbara dönüyor\n"
     "<code>/takip OyuncuAdı</code> — o oyuncu barbara düşünce seni etiketlerim (profil bağlantısı da olur)\n"
+    "\n🔔 <b>ÖZEL BİLDİRİM (gece barbarı)</b>\n"
+    "Botun özel sohbetinde <code>/start</code> yaz: alanına barbar düşünce özelden köy sayfası (rezerve) ve "
+    "en yakın köyünden <b>Destek gönder</b> bağlantısı gelir; Gönder'e sen basarsın.\n"
+    "<code>/savunma 001 005</code> — destek bağlantısı yalnızca bu köylerden · "
+    "<code>/uyandir 1-7</code> — bu saatlerde /tamam yazana kadar hatırlat\n"
     "<code>/takip</code> — takip listen · <code>/takipsil OyuncuAdı</code> — takipten çıkar\n"
     "\n"
     "🎨 <b>HARİTA RENKLERİ</b>\n"
@@ -711,6 +716,12 @@ def komutlari_isle(tg, durum, ayar):
                     durum["kisiler"][uid]["ad"] = kimden.get("first_name") or "Kurucu"
                 tg.gonder(chat_id, "✅ Bu grup bildirim grubu olarak ayarlandı.\n\n" + YARDIM, mid)
                 print(f"[{zaman()}] Bildirim grubu kuruldu.")
+            continue
+
+        # Kişisel komutlar: botun özel sohbetinde ya da grupta çalışır
+        ozel_sohbet = chat.get("type") == "private"
+        if komut in OZEL_KOMUTLAR and (ozel_sohbet or chat_id == durum.get("grup_id")):
+            ozel_komut(tg, durum, ayar, komut, arg, chat_id, mid, uid, kimden, ozel_sohbet)
             continue
 
         # Diğer komutlar yalnızca kayıtlı grupta (ya da grup yoksa sahibin özelinde) geçerli
@@ -1700,7 +1711,184 @@ def barbarlari_tara(tg, durum, ayar):
 
     satirlar.sort(key=lambda t: t[0])
     parcali_gonder(tg, hedef, f"🏚️ <b>{len(satirlar)} YENİ BARBAR KÖYÜ</b>\n\n", [s for _, s in satirlar])
+    ozel_barbar_bildir(tg, durum, ayar, yeniler)
     return True
+
+
+# --------------------------------------------------------------------------- #
+# Özelden barbar bildirimi: köy bağlantısı + en yakın köyden "destek gönder" bağlantısı
+# Bot hiçbir şey göndermez; bağlantı oyunun asker gönderme ekranını hedef seçili açar,
+# Gönder'e kişinin kendisi basar.
+# --------------------------------------------------------------------------- #
+OZEL_KOMUTLAR = ("/start", "/tamam", "/savunma", "/uyandir", "/uyandır", "/ozel", "/özel")
+UYANDIRMA_TEKRAR = 3            # ilk mesajdan sonra en fazla bu kadar hatırlatma
+UYANDIRMA_ARA_SN = 5 * 60
+
+
+def ozel_acik_mi(tg, uid, kisi):
+    return kisi.get("ozel", uid == tg.sahip_id)
+
+
+def saat_araliginda(aralik, simdi):
+    if not aralik:
+        return False
+    bas, bit = aralik
+    saat = time.localtime(simdi).tm_hour
+    return bas <= saat < bit if bas < bit else (saat >= bas or saat < bit)
+
+
+def kisinin_koyleri(durum, ayar, kisi):
+    pid = kisi.get("oyuncu_id")
+    if not pid:
+        return []
+    return [k for k in koyleri_al(ayar) if k["oyuncu"] == int(pid)]
+
+
+def ozel_gonder(tg, uid, kisi, metin):
+    """Özelden gönderir; kişi botu engellediyse ya da hiç başlatmadıysa çalışmayı hatalı saymaz."""
+    onceki = TUR.get("hata")
+    ok = tg.gonder(uid, metin)
+    if not ok:
+        TUR["hata"] = onceki
+        kisi["ozel"] = False
+        print("::notice::Bir üyeye özelden yazılamadı; özel bildirimleri kapatıldı.")
+    return ok
+
+
+def ozel_barbar_bildir(tg, durum, ayar, yeniler):
+    if not yeniler:
+        return
+    simdi = int(time.time())
+    dunya = ayar["dunya"].rstrip("/")
+    for uid, kisi in durum.get("kisiler", {}).items():
+        if not kisi.get("alanlar") or not ozel_acik_mi(tg, uid, kisi):
+            continue
+        kendi = [k for k in yeniler if any(alanda_mi(k, a) for a in kisi["alanlar"])]
+        if not kendi:
+            continue
+        koylerim = kisinin_koyleri(durum, ayar, kisi)
+        savunma = set(kisi.get("savunma", []))
+        kaynaklar = [k for k in koylerim if k["id"] in savunma] or koylerim
+        bloklar = []
+        for b in sorted(kendi, key=lambda k: -k["puan"]):
+            blok = (f'🏚️ <a href="{dunya}/game.php?screen=info_village&id={b["id"]}"><b>{b["x"]}|{b["y"]}</b></a>'
+                    f' · {nokta(b["puan"])} puan — <i>köy sayfası (rezerve)</i>')
+            yakin = sorted(kaynaklar, key=lambda k: math.dist((k["x"], k["y"]), (b["x"], b["y"])))[:2]
+            for i, k in enumerate(yakin):
+                mesafe = math.dist((k["x"], k["y"]), (b["x"], b["y"]))
+                blok += (f'\n   {"🛡️" if i == 0 else "↪️"} <a href="{dunya}/game.php?village={k["id"]}&screen=place&target={b["id"]}">'
+                         f'{html.escape(k.get("ad") or "köy")} ({k["x"]}|{k["y"]})</a> · {mesafe:.1f} alan'
+                         + (" — <b>Destek gönder</b>" if i == 0 else ""))
+            if not yakin:
+                blok += "\n   <i>En yakın köyünü bulmam için grupta /nick OyunAdın yaz.</i>"
+            bloklar.append(blok)
+        metin = (f"🚨 <b>Alanında {len(kendi)} yeni barbar köyü!</b>\n\n" + "\n\n".join(bloklar) +
+                 "\n\n<i>Köy bağlantısı rezervasyon için köy sayfasını, 🛡️ bağlantısı en yakın köyünün asker "
+                 "gönderme ekranını hedef seçili açar; Gönder'e sen basarsın.</i>")
+        if ozel_gonder(tg, uid, kisi, metin) and saat_araliginda(kisi.get("uyandir"), simdi):
+            durum.setdefault("uyandirma", {})[uid] = {"metin": metin, "kalan": UYANDIRMA_TEKRAR,
+                                                      "sonraki": simdi + UYANDIRMA_ARA_SN}
+
+
+def uyandirmalari_isle(tg, durum):
+    simdi = int(time.time())
+    bekleyen = durum.get("uyandirma", {})
+    for uid in list(bekleyen):
+        u = bekleyen[uid]
+        kisi = durum.get("kisiler", {}).get(uid, {})
+        if not saat_araliginda(kisi.get("uyandir"), simdi) or not ozel_acik_mi(tg, uid, kisi):
+            del bekleyen[uid]
+            continue
+        if simdi < u["sonraki"]:
+            continue
+        sira = UYANDIRMA_TEKRAR - u["kalan"] + 1
+        ozel_gonder(tg, uid, kisi, f"⏰ <b>Hatırlatma {sira}/{UYANDIRMA_TEKRAR}</b> — uyanmak için /tamam yaz\n\n" + u["metin"])
+        u["kalan"] -= 1
+        u["sonraki"] = simdi + UYANDIRMA_ARA_SN
+        if u["kalan"] <= 0:
+            del bekleyen[uid]
+
+
+def ozel_komut(tg, durum, ayar, komut, arg, chat_id, mid, uid, kimden, ozel_sohbet):
+    kisi = durum.setdefault("kisiler", {}).setdefault(uid, {"alanlar": []})
+    kisi.setdefault("ad", kimden.get("first_name") or kimden.get("username") or "üye")
+    if komut in ("/start", "/ozel", "/özel"):
+        if not ozel_sohbet:
+            tg.gonder(chat_id, "Bu komutu botun <b>özel sohbetinde</b> yaz: bota dokun → Mesaj gönder → /start", mid)
+            return
+        if tr_kucuk(arg.strip()) in ("kapat", "kapa", "hayır"):
+            kisi["ozel"] = False
+            tg.gonder(chat_id, "🔕 Özel bildirimler kapatıldı. Açmak için /start", mid)
+            return
+        kisi["ozel"] = True
+        tg.gonder(chat_id, "✅ <b>Özel bildirimler açık.</b>\nAlanına barbar düşünce sana buradan da yazacağım: "
+                           "köy sayfası (rezerve) ve en yakın köyünden <b>Destek gönder</b> bağlantısıyla.\n\n"
+                           "• <code>/savunma 001 005</code> — destek bağlantısı yalnızca bu köylerinden seçilsin "
+                           "(köy adının başı ya da koordinat)\n"
+                           "• <code>/uyandir 1-7</code> — bu saatlerde /tamam yazana kadar 5 dk arayla 3 kez hatırlat\n"
+                           "• <code>/start kapat</code> — özel bildirimleri kapat\n\n"
+                           "İpucu: Bu sohbete ayrı ve yüksek bir bildirim sesi ver, telefon ayarlarından "
+                           "\"Rahatsız Etmeyin'i geçersiz kıl\"ı aç.", mid)
+        return
+    if komut == "/tamam":
+        if durum.get("uyandirma", {}).pop(uid, None):
+            tg.gonder(chat_id, "👍 Tamam, hatırlatmayı durdurdum. Kolay gelsin!", mid)
+        else:
+            tg.gonder(chat_id, "Bekleyen bir hatırlatma yok.", mid)
+        return
+    if komut in ("/uyandir", "/uyandır"):
+        a = tr_kucuk(arg.strip())
+        if a in ("kapat", "kapa", "yok", "sil"):
+            kisi.pop("uyandir", None)
+            durum.get("uyandirma", {}).pop(uid, None)
+            tg.gonder(chat_id, "🔕 Gece uyandırma kapatıldı.", mid)
+            return
+        sayilar = [int(x) for x in re.findall(r"\d+", a)]
+        if len(sayilar) != 2 or not all(0 <= x <= 24 for x in sayilar) or sayilar[0] == sayilar[1]:
+            mevcut = kisi.get("uyandir")
+            tg.gonder(chat_id, (f"Şu an: {mevcut[0]:02d}:00–{mevcut[1]:02d}:00 arası açık.\n" if mevcut else "") +
+                               "Örnek: <b>/uyandir 1-7</b> (01:00–07:00 arası) · kapatmak için <b>/uyandir kapat</b>", mid)
+            return
+        kisi["uyandir"] = [sayilar[0] % 24, sayilar[1] % 24]
+        uyari = "" if ozel_acik_mi(tg, uid, kisi) else ("\n⚠️ Önce botun özel sohbetinde <b>/start</b> yaz; "
+                                                        "hatırlatmalar oradan gelir.")
+        tg.gonder(chat_id, f"⏰ Gece uyandırma açık: <b>{kisi['uyandir'][0]:02d}:00–{kisi['uyandir'][1]:02d}:00</b>. "
+                           f"Bu saatlerde alanına barbar düşerse, /tamam yazana kadar 5 dk arayla "
+                           f"{UYANDIRMA_TEKRAR} kez daha hatırlatırım.{uyari}", mid)
+        return
+    if komut == "/savunma":
+        koylerim = kisinin_koyleri(durum, ayar, kisi)
+        a = arg.strip()
+        if tr_kucuk(a) in ("sil", "kapat", "hepsi", "tümü"):
+            kisi.pop("savunma", None)
+            tg.gonder(chat_id, "🛡️ Savunma köyü seçimi silindi; destek bağlantısı tüm köylerinden en yakınını seçecek.", mid)
+            return
+        if not koylerim:
+            tg.gonder(chat_id, "Köylerini bulmam için önce <b>/nick OyunAdın</b> yaz (grupta).", mid)
+            return
+        if not a:
+            secili = [k for k in koylerim if k["id"] in set(kisi.get("savunma", []))]
+            liste = ", ".join(f"{html.escape(k.get('ad', ''))} ({k['x']}|{k['y']})" for k in secili) or \
+                "seçilmedi — tüm köylerinden en yakını kullanılıyor"
+            tg.gonder(chat_id, f"🛡️ Savunma köylerin: {liste}\n\nÖrnek: <b>/savunma 001 005 441|492</b> · "
+                               "silmek için <b>/savunma sil</b>", mid)
+            return
+        bulunan, bulunamayan = [], []
+        for parca in a.replace(",", " ").split():
+            m = re.match(r"^(\d{1,3})\|(\d{1,3})$", parca)
+            if m:
+                eslesen = [k for k in koylerim if k["x"] == int(m.group(1)) and k["y"] == int(m.group(2))]
+            else:
+                q = tr_kucuk(parca)
+                eslesen = [k for k in koylerim if tr_kucuk(k.get("ad", "")).startswith(q)]
+            (bulunan.extend(eslesen) if eslesen else bulunamayan.append(parca))
+        if not bulunan:
+            tg.gonder(chat_id, "Bu adlarla köyünü bulamadım. Köy adının başını (ör. 001) ya da koordinatı yaz.", mid)
+            return
+        kisi["savunma"] = sorted({k["id"] for k in bulunan})
+        liste = ", ".join(f"{html.escape(k.get('ad', ''))} ({k['x']}|{k['y']})" for k in bulunan)
+        tg.gonder(chat_id, f"🛡️ Savunma köyleri kaydedildi ({len(kisi['savunma'])}): {liste}" +
+                           (f"\n⚠️ Bulunamayan: {html.escape(', '.join(bulunamayan))}" if bulunamayan else ""), mid)
 
 
 def barbar_satiri(k, durum, ayar):
@@ -1808,6 +1996,7 @@ def canli_tara(tg, durum, ayar):
     satirlar = [barbar_satiri(k, durum, ayar)[1] for k in sorted(yeniler, key=lambda k: -k["puan"])]
     hedef = durum.get("grup_id") or tg.sahip_id
     parcali_gonder(tg, hedef, f"⚡ <b>{len(satirlar)} YENİ BARBAR KÖYÜ</b> (anlık)\n\n", satirlar)
+    ozel_barbar_bildir(tg, durum, ayar, yeniler)
 
 
 KOMUT_MENUSU = [
@@ -1825,11 +2014,14 @@ KOMUT_MENUSU = [
     ("alanpasif", "Alanındaki 10 gündür hareketsiz oyuncular"),
     ("klanrenk", "Klan rengi: /klanrenk UDW mavi"),
     ("takip", "Oyuncu barbara düşünce haber ver: /takip İsim"),
+    ("savunma", "Destek bağlantısı için savunma köylerin: /savunma 001 005"),
+    ("uyandir", "Gece uyandırma saatleri: /uyandir 1-7"),
+    ("tamam", "Gece hatırlatmasını durdur"),
     ("takipsil", "Takipten çıkar: /takipsil İsim"),
     ("istatistik", "Ortalama kaç günde barbara dönülüyor"),
     ("durum", "Bot durumu ve en hareketsiz 10 oyuncu"),
 ]
-KOMUT_MENUSU_SURUM = 8
+KOMUT_MENUSU_SURUM = 9
 
 
 def komut_menusunu_ayarla(tg, durum):
@@ -1906,6 +2098,7 @@ def tek_tur():
         durum["rapor_ilk"] = True    # bugünkü toplu liste bu sürümden önce gitti: üye raporlarını şimdi başlat
         kisi_raporlarini_kuyruga_al(durum, int(time.time()), hemen=True)
     kisi_raporlarini_isle(tg, durum, ayar)
+    uyandirmalari_isle(tg, durum)
     durum["son_calisma"] = TUR["baslangic"]
     durum_yaz(durum)
     print(f"::notice::Gönderilen mesaj: {TUR.get('gonderilen', 0)}")
