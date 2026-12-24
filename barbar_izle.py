@@ -1720,7 +1720,7 @@ def barbarlari_tara(tg, durum, ayar):
 # Bot hiçbir şey göndermez; bağlantı oyunun asker gönderme ekranını hedef seçili açar,
 # Gönder'e kişinin kendisi basar.
 # --------------------------------------------------------------------------- #
-OZEL_KOMUTLAR = ("/start", "/tamam", "/savunma", "/uyandir", "/uyandır", "/ozel", "/özel")
+OZEL_KOMUTLAR = ("/deneme", "/test", "/start", "/tamam", "/savunma", "/uyandir", "/uyandır", "/ozel", "/özel")
 UYANDIRMA_TEKRAR = 3            # ilk mesajdan sonra en fazla bu kadar hatırlatma
 UYANDIRMA_ARA_SN = 5 * 60
 
@@ -1766,9 +1766,20 @@ def ozel_barbar_bildir(tg, durum, ayar, yeniler):
         kendi = [k for k in yeniler if any(alanda_mi(k, a) for a in kisi["alanlar"])]
         if not kendi:
             continue
-        koylerim = kisinin_koyleri(durum, ayar, kisi)
-        savunma = set(kisi.get("savunma", []))
-        kaynaklar = [k for k in koylerim if k["id"] in savunma] or koylerim
+        metin = ozel_mesaj(ayar, kisinin_koyleri(durum, ayar, kisi), kisi, kendi,
+                           f"🚨 <b>Alanında {len(kendi)} yeni barbar köyü!</b>")
+        if ozel_gonder(tg, uid, kisi, metin) and saat_araliginda(kisi.get("uyandir"), simdi):
+            durum.setdefault("uyandirma", {})[uid] = {"metin": metin, "kalan": UYANDIRMA_TEKRAR,
+                                                      "sonraki": simdi + UYANDIRMA_ARA_SN}
+
+
+def ozel_mesaj(ayar, koylerim, kisi, kendi, baslik):
+    dunya = ayar["dunya"].rstrip("/")
+    savunma = set(kisi.get("savunma", []))
+    hedefler = {b["id"] for b in kendi}
+    kaynaklar = [k for k in koylerim if k["id"] in savunma and k["id"] not in hedefler] or \
+        [k for k in koylerim if k["id"] not in hedefler]
+    if True:
         bloklar = []
         for b in sorted(kendi, key=lambda k: -k["puan"]):
             blok = (f'🏚️ <a href="{dunya}/game.php?screen=info_village&id={b["id"]}"><b>{b["x"]}|{b["y"]}</b></a>'
@@ -1782,12 +1793,9 @@ def ozel_barbar_bildir(tg, durum, ayar, yeniler):
             if not yakin:
                 blok += "\n   <i>En yakın köyünü bulmam için grupta /nick OyunAdın yaz.</i>"
             bloklar.append(blok)
-        metin = (f"🚨 <b>Alanında {len(kendi)} yeni barbar köyü!</b>\n\n" + "\n\n".join(bloklar) +
-                 "\n\n<i>Köy bağlantısı rezervasyon için köy sayfasını, 🛡️ bağlantısı en yakın köyünün asker "
-                 "gönderme ekranını hedef seçili açar; Gönder'e sen basarsın.</i>")
-        if ozel_gonder(tg, uid, kisi, metin) and saat_araliginda(kisi.get("uyandir"), simdi):
-            durum.setdefault("uyandirma", {})[uid] = {"metin": metin, "kalan": UYANDIRMA_TEKRAR,
-                                                      "sonraki": simdi + UYANDIRMA_ARA_SN}
+        return (baslik + "\n\n" + "\n\n".join(bloklar) +
+                "\n\n<i>Köy bağlantısı rezervasyon için köy sayfasını, 🛡️ bağlantısı en yakın köyünün asker "
+                "gönderme ekranını hedef seçili açar; Gönder'e sen basarsın.</i>")
 
 
 def uyandirmalari_isle(tg, durum):
@@ -1826,9 +1834,25 @@ def ozel_komut(tg, durum, ayar, komut, arg, chat_id, mid, uid, kimden, ozel_sohb
                            "• <code>/savunma 001 005</code> — destek bağlantısı yalnızca bu köylerinden seçilsin "
                            "(köy adının başı ya da koordinat)\n"
                            "• <code>/uyandir 1-7</code> — bu saatlerde /tamam yazana kadar 5 dk arayla 3 kez hatırlat\n"
+                           "• <code>/deneme</code> — kendi köylerinden biriyle örnek bildirim\n"
                            "• <code>/start kapat</code> — özel bildirimleri kapat\n\n"
                            "İpucu: Bu sohbete ayrı ve yüksek bir bildirim sesi ver, telefon ayarlarından "
                            "\"Rahatsız Etmeyin'i geçersiz kıl\"ı aç.", mid)
+        return
+    if komut in ("/deneme", "/test"):
+        koylerim = kisinin_koyleri(durum, ayar, kisi)
+        if not koylerim:
+            tg.gonder(chat_id, "Köylerini bulmam için önce grupta <b>/nick OyunAdın</b> yaz.", mid)
+            return
+        alandaki = [k for k in koylerim if any(alanda_mi(k, a) for a in kisi.get("alanlar", []))]
+        savunma = set(kisi.get("savunma", []))
+        hedef = (alandaki or [k for k in koylerim if k["id"] not in savunma] or koylerim)[0]
+        if len(koylerim) < 2:
+            tg.gonder(chat_id, "Deneme için en az 2 köyün olmalı.", mid)
+            return
+        metin = ozel_mesaj(ayar, koylerim, kisi, [hedef],
+                           "🧪 <b>DENEME</b> — kendi köyün barbar gibi gösteriliyor, <u>asker gönderme</u>!")
+        tg.gonder(chat_id, metin, mid)
         return
     if komut == "/tamam":
         if durum.get("uyandirma", {}).pop(uid, None):
