@@ -1796,8 +1796,8 @@ def ozel_mesaj(ayar, koylerim, kisi, kendi, baslik):
             bloklar.append(blok)
         return (baslik + "\n\n" + "\n\n".join(bloklar) +
                 "\n\n<i>Link 1 köy sayfasını açar (rezerve). Link 2 ve 3 asker gönderme ekranını hedef seçili açar; "
-                "hızlı menüdeki <b>Destek</b> betiğine dokun (misyoner hariç tüm askerler dolar), "
-                "Gönder'e sen bas.</i>")
+                "hızlı menüde <b>Rezerve</b>'ye dokun (köy rezerve olur), sonra <b>Destek</b>'e dokun "
+                "(misyoner hariç tüm askerler dolar), Gönder'e sen bas.</i>")
 
 
 def uyandirmalari_isle(tg, durum):
