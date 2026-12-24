@@ -1782,20 +1782,21 @@ def ozel_mesaj(ayar, koylerim, kisi, kendi, baslik):
     if True:
         bloklar = []
         for b in sorted(kendi, key=lambda k: -k["puan"]):
-            blok = (f'🏚️ <a href="{dunya}/game.php?screen=info_village&id={b["id"]}"><b>{b["x"]}|{b["y"]}</b></a>'
-                    f' · {nokta(b["puan"])} puan — <i>köy sayfası (rezerve)</i>')
+            blok = (f'🏚️ <b>{b["x"]}|{b["y"]}</b> · {nokta(b["puan"])} puan\n'
+                    f'<b>Link 1 – Rezerv:</b> <a href="{dunya}/game.php?screen=info_village&id={b["id"]}">'
+                    f'{b["x"]}|{b["y"]} köy sayfası</a>')
             yakin = sorted(kaynaklar, key=lambda k: math.dist((k["x"], k["y"]), (b["x"], b["y"])))[:2]
             for i, k in enumerate(yakin):
                 mesafe = math.dist((k["x"], k["y"]), (b["x"], b["y"]))
-                blok += (f'\n   {"🛡️" if i == 0 else "↪️"} <a href="{dunya}/game.php?village={k["id"]}&screen=place&target={b["id"]}">'
-                         f'{html.escape(k.get("ad") or "köy")} ({k["x"]}|{k["y"]})</a> · {mesafe:.1f} alan'
-                         + (" — <b>Destek gönder</b>" if i == 0 else ""))
+                blok += (f'\n<b>Link {i + 2} – {"Savunma" if i == 0 else "Yedek savunma"}:</b> '
+                         f'<a href="{dunya}/game.php?village={k["id"]}&screen=place&target={b["id"]}">'
+                         f'{html.escape(k.get("ad") or "köy")} ({k["x"]}|{k["y"]})</a> · {mesafe:.1f} alan')
             if not yakin:
-                blok += "\n   <i>En yakın köyünü bulmam için grupta /nick OyunAdın yaz.</i>"
+                blok += "\n<i>Savunma linki için grupta /nick OyunAdın yaz.</i>"
             bloklar.append(blok)
         return (baslik + "\n\n" + "\n\n".join(bloklar) +
-                "\n\n<i>Köy bağlantısı rezervasyon için köy sayfasını, 🛡️ bağlantısı en yakın köyünün asker "
-                "gönderme ekranını hedef seçili açar; Gönder'e sen basarsın.</i>")
+                "\n\n<i>Link 1 köy sayfasını açar (rezerve). Link 2 ve 3 asker gönderme ekranını hedef seçili açar; "
+                "Gönder'e sen basarsın.</i>")
 
 
 def uyandirmalari_isle(tg, durum):
