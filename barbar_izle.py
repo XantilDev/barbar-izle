@@ -1845,14 +1845,28 @@ def ozel_komut(tg, durum, ayar, komut, arg, chat_id, mid, uid, kimden, ozel_sohb
         if not koylerim:
             tg.gonder(chat_id, "Köylerini bulmam için önce grupta <b>/nick OyunAdın</b> yaz.", mid)
             return
-        alandaki = [k for k in koylerim if any(alanda_mi(k, a) for a in kisi.get("alanlar", []))]
-        savunma = set(kisi.get("savunma", []))
-        hedef = (alandaki or [k for k in koylerim if k["id"] not in savunma] or koylerim)[0]
-        if len(koylerim) < 2:
+        m = re.search(r"(\d{1,3})\s*\|\s*(\d{1,3})", arg)
+        if m:
+            kisi["deneme_hedef"] = [int(m.group(1)), int(m.group(2))]
+        hedef = None
+        if kisi.get("deneme_hedef"):
+            x, y = kisi["deneme_hedef"]
+            hedef = next((k for k in koyleri_al(ayar) if k["x"] == x and k["y"] == y), None)
+            if not hedef:
+                tg.gonder(chat_id, f"{x}|{y} koordinatında köy bulamadım. Başka bir koordinat yaz: "
+                                   "<b>/deneme 403|514</b>", mid)
+                return
+        else:
+            alandaki = [k for k in koylerim if any(alanda_mi(k, a) for a in kisi.get("alanlar", []))]
+            savunma = set(kisi.get("savunma", []))
+            hedef = (alandaki or [k for k in koylerim if k["id"] not in savunma] or koylerim)[0]
+        if len(koylerim) < 2 and hedef["oyuncu"] == int(kisi["oyuncu_id"]):
             tg.gonder(chat_id, "Deneme için en az 2 köyün olmalı.", mid)
             return
         metin = ozel_mesaj(ayar, koylerim, kisi, [hedef],
-                           "🧪 <b>DENEME</b> — kendi köyün barbar gibi gösteriliyor, <u>asker gönderme</u>!")
+                           f"🧪 <b>DENEME</b> — {hedef['x']}|{hedef['y']} barbar gibi gösteriliyor"
+                           + ("" if kisi.get("deneme_hedef") else ", <u>asker gönderme</u>!")
+                           + "\n<i>Deneme köyünü değiştirmek için: /deneme X|Y</i>")
         tg.gonder(chat_id, metin, mid)
         return
     if komut == "/tamam":
